@@ -34,6 +34,7 @@ export interface StatsSummary {
   player_touches: Record<string, number>;
   frames_tracked: number;
   events: EventRecord[];
+  assignments?: Record<string, string>;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -79,6 +80,21 @@ export async function submitCorrection(
 
 export async function recomputeStats(jobId: string): Promise<StatsSummary> {
   return request(`/jobs/${jobId}/recompute-stats`, { method: "POST" });
+}
+
+export async function getAssignments(jobId: string): Promise<Record<string, string>> {
+  return request(`/jobs/${jobId}/assignments`);
+}
+
+export async function saveAssignments(
+  jobId: string,
+  assignments: Record<string, string>
+): Promise<Record<string, string>> {
+  return request(`/jobs/${jobId}/assignments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(assignments),
+  });
 }
 
 export function frameUrl(jobId: string, frameIdx: number, bbox?: number[]): string {

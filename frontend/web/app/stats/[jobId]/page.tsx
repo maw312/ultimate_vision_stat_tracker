@@ -1,5 +1,6 @@
 import EventsTable from "@/components/EventsTable";
-import { getEvents, getStats } from "@/lib/api";
+import StatsClient from "./StatsClient";
+import { getAssignments, getEvents, getStats } from "@/lib/api";
 import Link from "next/link";
 
 interface Props {
@@ -9,13 +10,16 @@ interface Props {
 export default async function StatsPage({ params }: Props) {
   const { jobId } = params;
 
-  const [summary, events] = await Promise.all([
+  const [summary, events, assignments] = await Promise.all([
     getStats(jobId),
     getEvents(jobId),
+    getAssignments(jobId),
   ]);
 
   const flaggedCount = events.filter((e) => e.needs_review && !e.reviewed).length;
   const touches = Object.entries(summary.player_touches).sort((a, b) => b[1] - a[1]);
+  const trackIds = [...new Set(events.map((e) => e.track_id))].sort((a, b) => a - b);
+  const total = Object.values(summary.player_touches).reduce((s, n) => s + n, 0);
 
   return (
     <div className="space-y-10">
@@ -75,18 +79,17 @@ export default async function StatsPage({ params }: Props) {
             <table className="min-w-full text-sm divide-y divide-gray-100">
               <thead className="bg-gray-50">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Track ID</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Player</th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Touches</th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Share</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {touches.map(([trackId, count]) => {
-                  const total = Object.values(summary.player_touches).reduce((s, n) => s + n, 0);
+                {touches.map(([label, count]) => {
                   const pct = total > 0 ? Math.round((count / total) * 100) : 0;
                   return (
-                    <tr key={trackId}>
-                      <td className="px-4 py-2 font-mono">Player {trackId}</td>
+                    <tr key={label}>
+                      <td className="px-4 py-2 font-medium">{label}</td>
                       <td className="px-4 py-2 font-bold">{count}</td>
                       <td className="px-4 py-2">
                         <div className="flex items-center gap-2">
@@ -103,6 +106,12 @@ export default async function StatsPage({ params }: Props) {
             </table>
           </div>
         )}
+      </div>
+
+      {/* Player assignment (client component for interactivity) */}
+      <div>
+        <h2 className="text-lg font-semibold mb-3">Assign Players to Tracks</h2>
+        <StatsClient jobId={jobId} trackIds={trackIds} initialAssignments={assignments} />
       </div>
 
       {/* All events */}

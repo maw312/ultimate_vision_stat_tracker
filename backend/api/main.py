@@ -14,9 +14,11 @@ from backend.api.database import (
     create_job,
     get_events_for_job,
     get_job,
+    get_player_assignments,
     get_stats,
     init_db,
     recompute_summary,
+    set_player_assignments,
     submit_correction,
 )
 from backend.api.pipeline import JOBS_DATA_DIR, run_pipeline
@@ -157,3 +159,35 @@ def recompute_stats(job_id: str) -> Dict[str, Any]:
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     return recompute_summary(DB_PATH, job_id)
+
+
+# ── Player assignments ────────────────────────────────────────────────────────
+
+@app.get("/jobs/{job_id}/assignments")
+def get_assignments(job_id: str) -> Dict[str, str]:
+    job = get_job(DB_PATH, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    raw = get_player_assignments(DB_PATH, job_id)
+    return {str(k): v for k, v in raw.items()}
+
+
+@app.post("/jobs/{job_id}/assignments")
+def save_assignments(job_id: str, body: Dict[str, str]) -> Dict[str, str]:
+    """
+    Body: { "1": "Alice", "3": "Alice", "5": "Bob" }
+    Maps track IDs to player names. Same name on multiple tracks merges them in stats.
+    Empty string removes an assignment.
+    """
+    job = get_job(DB_PATH, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    try:
+        int_keyed = {int(k): v for k, v in body.items()}
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Track IDs must be integers")
+    set_player_assignments(DB_PATH, job_id, int_keyed)
+    # Recompute stats immediately so the stats page reflects the new names
+    recompute_summary(DB_PATH, job_id)
+    raw = get_player_assignments(DB_PATH, job_id)
+    return {str(k): v for k, v in raw.items()}

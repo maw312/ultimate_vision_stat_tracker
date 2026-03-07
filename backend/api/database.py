@@ -45,6 +45,13 @@ def init_db(db_path: Path) -> None:
                 job_id  TEXT PRIMARY KEY REFERENCES jobs(job_id),
                 summary TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS player_assignments (
+                job_id      TEXT NOT NULL REFERENCES jobs(job_id),
+                track_id    INTEGER NOT NULL,
+                player_name TEXT NOT NULL,
+                PRIMARY KEY (job_id, track_id)
+            );
         """)
 
 
@@ -147,12 +154,38 @@ def submit_correction(
     return cursor.rowcount > 0
 
 
+def get_player_assignments(db_path: Path, job_id: str) -> Dict[int, str]:
+    """Returns {track_id: player_name} for the job."""
+    with _connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT track_id, player_name FROM player_assignments WHERE job_id=?", (job_id,)
+        ).fetchall()
+    return {row["track_id"]: row["player_name"] for row in rows}
+
+
+def set_player_assignments(db_path: Path, job_id: str, assignments: Dict[int, str]) -> None:
+    """Upsert {track_id: player_name} assignments. Empty string removes the assignment."""
+    with _connect(db_path) as conn:
+        for track_id, player_name in assignments.items():
+            if player_name.strip():
+                conn.execute(
+                    "INSERT OR REPLACE INTO player_assignments (job_id, track_id, player_name) VALUES (?,?,?)",
+                    (job_id, track_id, player_name.strip()),
+                )
+            else:
+                conn.execute(
+                    "DELETE FROM player_assignments WHERE job_id=? AND track_id=?",
+                    (job_id, track_id),
+                )
+
+
 def recompute_summary(db_path: Path, job_id: str) -> Dict[str, Any]:
     """
     Re-aggregate stats using corrected event types where corrections exist.
     Dismissed events are excluded. Does not re-run YOLO or tracking.
     """
     events = get_events_for_job(db_path, job_id)
+    assignments = get_player_assignments(db_path, job_id)
     player_touches: Dict[str, int] = {}
     event_records = []
 
@@ -166,15 +199,17 @@ def recompute_summary(db_path: Path, job_id: str) -> Dict[str, Any]:
             if correction and correction.get("action") == "correct"
             else e["event_type"]
         )
+        # Use player name if assigned, otherwise fall back to track ID
+        player_key = assignments.get(e["track_id"], f"Track {e['track_id']}")
         if effective_type == "touch":
-            key = str(e["track_id"])
-            player_touches[key] = player_touches.get(key, 0) + 1
-        event_records.append({**e, "event_type": effective_type})
+            player_touches[player_key] = player_touches.get(player_key, 0) + 1
+        event_records.append({**e, "event_type": effective_type, "player_name": player_key})
 
     summary = {
         "player_touches": player_touches,
         "events": event_records,
         "frames_tracked": len(set(e["frame_idx"] for e in events)),
+        "assignments": {str(k): v for k, v in assignments.items()},
     }
     insert_stats(db_path, job_id, summary)
     return summary
