@@ -145,3 +145,36 @@ def submit_correction(
             (json.dumps(correction), event_id),
         )
     return cursor.rowcount > 0
+
+
+def recompute_summary(db_path: Path, job_id: str) -> Dict[str, Any]:
+    """
+    Re-aggregate stats using corrected event types where corrections exist.
+    Dismissed events are excluded. Does not re-run YOLO or tracking.
+    """
+    events = get_events_for_job(db_path, job_id)
+    player_touches: Dict[str, int] = {}
+    event_records = []
+
+    for e in events:
+        # Resolve effective event type
+        correction = e.get("correction")
+        if correction and correction.get("action") == "dismiss":
+            continue
+        effective_type = (
+            correction.get("corrected_event_type") or e["event_type"]
+            if correction and correction.get("action") == "correct"
+            else e["event_type"]
+        )
+        if effective_type == "touch":
+            key = str(e["track_id"])
+            player_touches[key] = player_touches.get(key, 0) + 1
+        event_records.append({**e, "event_type": effective_type})
+
+    summary = {
+        "player_touches": player_touches,
+        "events": event_records,
+        "frames_tracked": len(set(e["frame_idx"] for e in events)),
+    }
+    insert_stats(db_path, job_id, summary)
+    return summary
