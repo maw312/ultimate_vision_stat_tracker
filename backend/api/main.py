@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 from uuid import uuid4
 
+import cv2
 from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 
 from backend.api.database import (
     create_job,
@@ -14,9 +16,10 @@ from backend.api.database import (
     get_job,
     get_stats,
     init_db,
+    recompute_summary,
     submit_correction,
 )
-from backend.api.pipeline import run_pipeline
+from backend.api.pipeline import JOBS_DATA_DIR, run_pipeline
 
 _ROOT = Path(__file__).resolve().parents[2]
 RAW_VIDEO_DIR = _ROOT / "data" / "raw_videos"
@@ -113,3 +116,44 @@ def correct_event(event_id: int, body: Dict[str, Any]) -> Dict[str, str]:
     if not ok:
         raise HTTPException(status_code=404, detail="Event not found")
     return {"status": "ok"}
+
+
+# ── Frame serving (Phase 3) ───────────────────────────────────────────────────
+
+@app.get("/jobs/{job_id}/frames/{frame_idx}")
+def get_frame(
+    job_id: str,
+    frame_idx: int,
+    x1: float | None = None,
+    y1: float | None = None,
+    x2: float | None = None,
+    y2: float | None = None,
+) -> Response:
+    frames_dir = JOBS_DATA_DIR / job_id / "frames"
+    frame_path = frames_dir / f"frame_{frame_idx:06d}.jpg"
+    if not frame_path.exists():
+        raise HTTPException(status_code=404, detail="Frame not found")
+
+    frame = cv2.imread(str(frame_path))
+    if frame is None:
+        raise HTTPException(status_code=500, detail="Could not read frame")
+
+    # Draw bbox overlay if coordinates were provided
+    if all(v is not None for v in (x1, y1, x2, y2)):
+        from src.visualize import draw_detections_on_frame
+        frame = draw_detections_on_frame(
+            frame, [{"bbox": [x1, y1, x2, y2], "class_id": "event"}]
+        )
+
+    _, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    return Response(content=buf.tobytes(), media_type="image/jpeg")
+
+
+# ── Recompute stats (Phase 3) ─────────────────────────────────────────────────
+
+@app.post("/jobs/{job_id}/recompute-stats")
+def recompute_stats(job_id: str) -> Dict[str, Any]:
+    job = get_job(DB_PATH, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return recompute_summary(DB_PATH, job_id)

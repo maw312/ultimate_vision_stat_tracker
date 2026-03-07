@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+
+# Data (large files, generated)
+data/raw_videos/
+data/frames/
+data/jobs/
+data/autostat.db
+
+# Next.js
+frontend/web/.next/
+frontend/web/node_modules/
+frontend/web/.env.local
+
+# ML model weights
+*.pt
+*.onnx
+
+# macOS
+.DS_Store
