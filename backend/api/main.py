@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
 import cv2
@@ -124,10 +124,10 @@ def correct_event(event_id: int, body: Dict[str, Any]) -> Dict[str, str]:
 def get_frame(
     job_id: str,
     frame_idx: int,
-    x1: float | None = None,
-    y1: float | None = None,
-    x2: float | None = None,
-    y2: float | None = None,
+    x1: Optional[float] = None,
+    y1: Optional[float] = None,
+    x2: Optional[float] = None,
+    y2: Optional[float] = None,
 ) -> Response:
     frames_dir = JOBS_DATA_DIR / job_id / "frames"
     frame_path = frames_dir / f"frame_{frame_idx:06d}.jpg"
